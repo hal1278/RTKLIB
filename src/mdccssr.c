@@ -30,7 +30,7 @@
 #define MCSSR_ST_PB                 5   /* Compact SSR GNSS Satellite Phase Bias */
 #define MCSSR_ST_URA                7   /* Compact SSR GNSS URA */
 
-#define MCSSR_MAX_SYS               5   /* GNSS ID (Table 4.2.2-7) w/o SBS */
+#define MCSSR_MAX_SYS              16   /* GNSS ID (Table 4.2.2-7) w/o SBS */
 #define MCSSR_SYS_GPS               0
 #define MCSSR_SYS_GLO               1
 #define MCSSR_SYS_GAL               2
@@ -48,6 +48,8 @@
 #define MCSSR_SATMASK_BDS_L  0xFF
 #define MCSSR_SATMASK_QZS_U  0xFFC00000u
 #define MCSSR_SATMASK_QZS_L  0x00
+#define MCSSR_SATMASK_RSV_U  0xFFFFFFFFu
+#define MCSSR_SATMASK_RSV_L  0xFF
 
 #define MCSSR_MAX_SIGMASK          16   /* Signal Mask (Table 4.2.2-9) */
 
@@ -63,26 +65,28 @@ static const double ssrudint[16]={
 };
 
 /* Compact SSR Signal mask (Table 4.2.2-9) w/o SBS ---------------------------*/
-const uint8_t cssr_sig_gps[16]={
+static const uint8_t cssr_sig_gps[16]={
     CODE_L1C,CODE_L1P,CODE_L1W,CODE_L1S,CODE_L1L,CODE_L1X,CODE_L2S,CODE_L2L,
     CODE_L2X,CODE_L2P,CODE_L2W,CODE_L5I,CODE_L5Q,CODE_L5X,       0,       0
 };
-const uint8_t cssr_sig_glo[16]={
+static const uint8_t cssr_sig_glo[16]={
     CODE_L1C,CODE_L1P,CODE_L2C,CODE_L2P,CODE_L4A,CODE_L4B,CODE_L4X,CODE_L6A,
     CODE_L6B,CODE_L6X,CODE_L3I,CODE_L3Q,CODE_L3X,       0,       0,       0
 };
-const uint8_t cssr_sig_gal[16]={
+static const uint8_t cssr_sig_gal[16]={
     CODE_L1B,CODE_L1C,CODE_L1X,CODE_L5I,CODE_L5Q,CODE_L5X,CODE_L7I,CODE_L7Q,
-    CODE_L7X,CODE_L8I,CODE_L8Q,CODE_L8X,       0,       0,       0,       0
+    CODE_L7X,CODE_L8I,CODE_L8Q,CODE_L8X,CODE_L6A,CODE_L6B,       0,       0
 };
-const uint8_t cssr_sig_cmp[16]={
+static const uint8_t cssr_sig_cmp[16]={
     CODE_L2I,CODE_L2Q,CODE_L2X,CODE_L6I,CODE_L6Q,CODE_L6X,CODE_L7I,CODE_L7Q,
     CODE_L7X,       0,       0,       0,       0,       0,       0,       0
 };
-const uint8_t cssr_sig_qzs[16]={
+static const uint8_t cssr_sig_qzs[16]={
     CODE_L1C,CODE_L1S,CODE_L1L,CODE_L1X,CODE_L2S,CODE_L2L,CODE_L2X,CODE_L5I,
-    CODE_L5Q,CODE_L5X,       0,       0,       0,       0,       0,       0
+    CODE_L5Q,CODE_L5X,CODE_L6S,CODE_L6L,CODE_L6E,CODE_L1E,       0,       0
 };
+
+const uint8_t cssr_sig_rsv[16]={0};
 
 /* MADOCA-PPP Sub Type Transmission Pattern (Figure 4.2.2-1) -----------------*/
 /* note : Change MCSSR_BYTELEN when defining 6 or more. */
@@ -110,6 +114,7 @@ typedef struct {
     int frame;                      /* frame counter */
     int tow0;                       /* for Hourly Epoch Time 1s */
     int ep0;                        /* for Hourly Epoch Time 1s regresses check */
+    int valep0;                     /* subtype 1 validity time */
     int iod;                        /* IOD SSR */
 } mcssr_t;
 
@@ -133,7 +138,7 @@ static int gnssid2sys(const int gnssid)
         case MCSSR_SYS_BDS : return SYS_CMP;
         case MCSSR_SYS_QZS : return SYS_QZS;
     }
-    return -1;
+    return SYS_NONE;
 }
 /* ---------------------------------------------------------------------------*/
 static int svmask2list(const uint64_t mask, const int gnssid, int *satlist, int *gidlist)
@@ -166,7 +171,7 @@ static int sigmask2list(const uint16_t mask, const int gnssid, int *siglist)
         case MCSSR_SYS_GAL : sigs = cssr_sig_gal; break;
         case MCSSR_SYS_BDS : sigs = cssr_sig_cmp; break;
         case MCSSR_SYS_QZS : sigs = cssr_sig_qzs; break;
-        default: return 0;
+        default            : sigs = cssr_sig_rsv;
     }
 
     for(i = 0; i < MCSSR_MAX_SIGMASK; i++){
@@ -221,8 +226,9 @@ static int decode_mcssr_mask(mcssr_t *mc, int i)
 
     i = decode_mcssr_head(mc, &sync, &iod, &ep, &udint, i, MCSSR_ST_MASK);
 
-    mc->tow0 = ep / 3600 * 3600;
-    mc->ep0  = ep % 3600;
+    mc->tow0   = ep / 3600 * 3600;
+    mc->ep0    = ep % 3600;
+    mc->valep0 = mc->ep0 + (int)udint;
     adjweek(&mc->gt, ep);
     mc->iod  = iod;
     mc->ns = 0;
@@ -243,9 +249,8 @@ static int decode_mcssr_mask(mcssr_t *mc, int i)
             case MCSSR_SYS_GAL : gnssmask = ((uint64_t)MCSSR_SATMASK_GAL_U) << 8 | MCSSR_SATMASK_GAL_L; break;
             case MCSSR_SYS_BDS : gnssmask = ((uint64_t)MCSSR_SATMASK_BDS_U) << 8 | MCSSR_SATMASK_BDS_L; break;
             case MCSSR_SYS_QZS : gnssmask = ((uint64_t)MCSSR_SATMASK_QZS_U) << 8 | MCSSR_SATMASK_QZS_L; break;
-            default :
-                trace(2,"decode_mcssr_mask: invalid gnssid=%d\n",gnssid);
-                return -1;
+            default            : gnssmask = ((uint64_t)MCSSR_SATMASK_RSV_U) << 8 | MCSSR_SATMASK_RSV_L;
+                                 trace(2,"decode_mcssr_mask: reserved gnssid=%d\n",gnssid);
         }
         svmask   = (uint64_t)getbitu(mc->buff, i, 8)<<32; i+=8;
         svmask  |= getbitu(mc->buff, i, 32); i+=32;     /* Sat mask */
@@ -289,19 +294,23 @@ static int decode_mcssr_oc(mcssr_t *mc, ssr_t *ssr, int i, int apply)
 
     i = decode_mcssr_head(mc, &sync, &iod, &ep, &udint, i, MCSSR_ST_OC);
     if(mc->tow0 < 0) {
-        trace(2,"decode_mcssr_oc :%s,unprocessed mask\n",
+        trace(2,"decode_mcssr_oc: %s,unprocessed mask\n",
             time_str(mc->gt,3));
         apply=0;
+        return -1;
     }
-    else {
-        if(mc->ep0 > ep) ep += 3600;
-        adjweek(&mc->gt, mc->tow0 + ep);
-        if(mc->iod != iod) {
-            trace(2,"decode_mcssr_oc :%s,iod mismatch %d != %d\n",
-                time_str(mc->gt,3),mc->iod,iod);
-            apply=0;
-        }
+    if(mc->ep0 > ep) ep += 3600;
+    if(ep >= mc->valep0) {
+        trace(2,"decode_mcssr_oc: ep %d,expired ep %d by cssr ST1 mask\n",
+            ep, mc->valep0);
+        return -1;
     }
+    if(mc->iod != iod) {
+        trace(2,"decode_mcssr_oc: ep %d,iod mismatch %d != %d\n",
+            ep,mc->iod,iod);
+        return -1;
+    }
+    adjweek(&mc->gt, mc->tow0 + ep);
     for (j = 0; j < mc->ns; j++) {
         n = (mc->gidlist[j]==MCSSR_SYS_GAL)? 10: 8;
         iode    = getbitu(mc->buff, i,  n); i+= n; /* IODE */
@@ -344,19 +353,23 @@ static int decode_mcssr_cc(mcssr_t *mc, ssr_t *ssr, int i, int apply)
 
     i = decode_mcssr_head(mc, &sync, &iod, &ep, &udint, i, MCSSR_ST_CC);
     if(mc->tow0 < 0) {
-        trace(2,"decode_mcssr_cc :%s,unprocessed mask\n",
+        trace(2,"decode_mcssr_cc: %s,unprocessed mask\n",
             time_str(mc->gt,3));
         apply=0;
+        return -1;
     }
-    else {
-        if(mc->ep0 > ep) ep += 3600;
-        adjweek(&mc->gt, mc->tow0 + ep);
-        if(mc->iod != iod) {
-            trace(2,"decode_mcssr_cc :%s,iod mismatch %d != %d\n",
-                time_str(mc->gt,3),mc->iod,iod);
-            apply=0;
-        }
+    if(mc->ep0 > ep) ep += 3600;
+    if(ep >= mc->valep0) {
+        trace(2,"decode_mcssr_cc: ep %d,expired ep %d by cssr ST1 mask\n",
+            ep, mc->valep0);
+        return -1;
     }
+    if(mc->iod != iod) {
+        trace(2,"decode_mcssr_cc: ep %d,iod mismatch %d != %d\n",
+            ep,mc->iod,iod);
+        return -1;
+    }
+    adjweek(&mc->gt, mc->tow0 + ep);
     for (j = 0; j < mc->ns; j++) {
         dclk = getbits(mc->buff, i, 15); i+=15; /* Delta Clock C0 */
 
@@ -385,32 +398,40 @@ static int decode_mcssr_cc(mcssr_t *mc, ssr_t *ssr, int i, int apply)
 /* decode MADOCA-PPP L6E CSSR ST4 code bias ----------------------------------*/
 static int decode_mcssr_cb(mcssr_t *mc, ssr_t *ssr, int i, int apply)
 {
-    int j, k, sync, iod, ep, sat, nsig, mask, cb, flg;
+    int j, k, sync, iod, ep, sat, nsig, mask, cb, flg, iend;
     double udint,cbias[MAXCODE];
     char satid[8];
 
     i = decode_mcssr_head(mc, &sync, &iod, &ep, &udint, i, MCSSR_ST_CB);
     if(mc->tow0 < 0) {
-        trace(2,"decode_mcssr_cb :%s,unprocessed mask\n",
+        trace(2,"decode_mcssr_cb: %s,unprocessed mask\n",
             time_str(mc->gt,3));
         apply=0;
+        return -1;
     }
-    else {
-        if(mc->ep0 > ep) ep += 3600;
-        adjweek(&mc->gt, mc->tow0 + ep);
-        if(mc->iod != iod) {
-            trace(2,"decode_mcssr_cb: %s,iod mismatch %d != %d\n",
-                time_str(mc->gt,3),mc->iod,iod);
-            apply=0;
-        }
+    if(mc->ep0 > ep) ep += 3600;
+    if(ep >= mc->valep0) {
+        trace(2,"decode_mcssr_cb: ep %d,expired ep %d by cssr ST1 mask\n",
+            ep, mc->valep0);
+        return -1;
     }
+    if(mc->iod != iod) {
+        trace(2,"decode_mcssr_cb: ep %d,iod mismatch %d != %d\n",
+            ep,mc->iod,iod);
+        return -1;
+    }
+    adjweek(&mc->gt, mc->tow0 + ep);
+
+    iend = i;
+    for (j = 0; j < mc->ns; j++) iend += 11 * mc->ncell[j];
+
     for (j = 0; j < mc->ns; j++) {
         for (k=0;k<MAXCODE;k++) cbias[k]=0.0;
         sat = mc->satlist[j];
         satno2id(sat, satid);
         nsig = mc->nsig[mc->gidlist[j]];
         mask = 1 << (nsig - 1);
-        for (k = 0; k < nsig; k++) {
+        for (k = 0; k < nsig; k++, mask >>= 1) {
             if((flg = (mc->cellmask[j] & mask))) {
                 cb = getbits(mc->buff, i, 11); i+=11; /* Code Bias */
                 trace(4,"decode_mcssr_cb :%s,i=%4d,j=%3d,k=%2d,sat=%s,flg=0x%2X,sig=%2d,cb=%5d,%6.2f\n",
@@ -421,9 +442,8 @@ static int decode_mcssr_cb(mcssr_t *mc, ssr_t *ssr, int i, int apply)
 
                 cbias[mc->siglist[mc->gidlist[j]][k]-1] = cb * 0.02;
             }
-            mask >>= 1;
         }
-        if(apply) {
+        if(apply && sat != 0) {
             ssr[sat-1].t0[4]   = mc->gt;
             ssr[sat-1].udi[4]  = udint;
             ssr[sat-1].iod[4]  = iod;
@@ -431,13 +451,17 @@ static int decode_mcssr_cb(mcssr_t *mc, ssr_t *ssr, int i, int apply)
             ssr[sat-1].update=1;
         }
     }
+    if(i != iend) {
+        trace(2,"decode_mcssr_cb: length mismatch i=%d expected=%d\n",i,iend);
+        return -1;
+    }
     return i;
 }
 
 /* decode MADOCA-PPP L6E CSSR ST5 phase bias ---------------------------------*/
 static int decode_mcssr_pb(mcssr_t *mc, ssr_t *ssr, int i, int apply)
 {
-    int j, k, sync, iod, ep, sat, nsig, mask, pb, di, flg;
+    int j, k, sync, iod, ep, sat, nsig, mask, pb, di, flg, iend;
     double udint,pbias[MAXCODE];
     char satid[8];
 
@@ -446,23 +470,31 @@ static int decode_mcssr_pb(mcssr_t *mc, ssr_t *ssr, int i, int apply)
         trace(2,"decode_mcssr_pb :%s,unprocessed mask\n",
             time_str(_mcssr.gt,3));
         apply=0;
+        return -1;
     }
-    else {
-        if(mc->ep0 > ep) ep += 3600;
-        adjweek(&mc->gt, mc->tow0 + ep);
-        if(mc->iod != iod) {
-            trace(2,"decode_mcssr_pb: %s,iod mismatch %d != %d\n",
-                time_str(mc->gt,3),mc->iod,iod);
-            apply=0;
-        }
+    if(mc->ep0 > ep) ep += 3600;
+    if(ep >= mc->valep0) {
+        trace(2,"decode_mcssr_pb: ep %d,expired ep %d by cssr ST1 mask\n",
+            ep, mc->valep0);
+        return -1;
     }
+    if(mc->iod != iod) {
+        trace(2,"decode_mcssr_pb: ep %d,iod mismatch %d != %d\n",
+            ep,mc->iod,iod);
+        return -1;
+    }
+    adjweek(&mc->gt, mc->tow0 + ep);
+
+    iend = i;
+    for (j = 0; j < mc->ns; j++) iend += 17 * mc->ncell[j];
+
     for (j = 0; j < mc->ns; j++) {
         for (k=0;k<MAXCODE;k++) pbias[k]=0.0;
         sat = mc->satlist[j];
         satno2id(sat, satid);
         nsig = mc->nsig[mc->gidlist[j]];
         mask = 1 << (nsig - 1);
-        for (k = 0; k < nsig; k++) {
+        for (k = 0; k < nsig; k++, mask >>= 1) {
             if((flg = (mc->cellmask[j] & mask))) {
                 pb = getbits(mc->buff, i, 15); i+=15; /* Phase Bias */
                 di = getbitu(mc->buff, i,  2); i+= 2; /* Discontinuity Indicator */
@@ -475,18 +507,20 @@ static int decode_mcssr_pb(mcssr_t *mc, ssr_t *ssr, int i, int apply)
 
                 pbias[mc->siglist[mc->gidlist[j]][k]-1] = pb * 0.001;
             }
-            mask >>= 1;
         }
-        if(apply) {
+        if(apply && sat != 0) {
             ssr[sat-1].t0[5]    = mc->gt;
             ssr[sat-1].udi[5]   = udint;
             ssr[sat-1].iod[5]   = iod;
             ssr[sat-1].yaw_ang  = 0.0;
             ssr[sat-1].yaw_rate = 0.0;
-            /* Note. Invert the value based on the process in corr_phase_bias_ssr() */
-            for (k=0;k<MAXCODE;k++) ssr[sat-1].pbias[k] = -(float)pbias[k];
+            for (k=0;k<MAXCODE;k++) ssr[sat-1].pbias[k] = (float)pbias[k];
             ssr[sat-1].update=1;
         }
+    }
+    if(i != iend) {
+        trace(2,"decode_mcssr_pb: length mismatch i=%d expected=%d\n",i,iend);
+        return -1;
     }
     return i;
 }
@@ -503,16 +537,20 @@ static int decode_mcssr_ura(mcssr_t *mc, ssr_t *ssr, int i, int apply)
         trace(2,"decode_mcssr_ura :%s,unprocessed mask\n",
             time_str(mc->gt,3));
         apply=0;
+        return -1;
     }
-    else {
-        if(mc->ep0 > ep) ep += 3600;
-        adjweek(&mc->gt, mc->tow0 + ep);
-        if(mc->iod != iod) {
-            trace(2,"decode_mcssr_ura :%s,iod mismatch %d != %d\n",
-                time_str(mc->gt,3),mc->iod,iod);
-            apply=0;
-        }
+    if(mc->ep0 > ep) ep += 3600;
+    if(ep >= mc->valep0) {
+        trace(2,"decode_mcssr_ura: ep %d,expired ep %d by cssr ST1 mask\n",
+            ep, mc->valep0);
+        return -1;
     }
+    if(mc->iod != iod) {
+        trace(2,"decode_mcssr_ura: ep %d,iod mismatch %d != %d\n",
+            ep,mc->iod,iod);
+        return -1;
+    }
+    adjweek(&mc->gt, mc->tow0 + ep);
     for (j = 0; j < mc->ns; j++) {
         ura = getbitu(mc->buff, i, 6); i+=6;
 
@@ -543,7 +581,7 @@ static int decode_mcssr_ura(mcssr_t *mc, ssr_t *ssr, int i, int apply)
 extern int decode_qzss_l6emsg(rtcm_t *rtcm)
 {
     unsigned int preamb,prn,type,alert,vid,mgfid,csid,anme,si;
-    int i=0,n,ibuff,mn,st,apply,ret,optprn;
+    int i=0,n,ibuff,mn,st,apply,ret,optprn,next_mn,iend;
     char *str;
     uint8_t mask;
 
@@ -652,7 +690,8 @@ extern int decode_qzss_l6emsg(rtcm_t *rtcm)
 
     ret=10; /* input ssr messages */
     i=0;
-    while(i < L6DATA_BITLEN * _mcssr.maxframe) {
+    iend = L6DATA_BITLEN * _mcssr.maxframe;
+    while(i < iend) {
         mn = getbitu(_mcssr.buff,i,12); i+=12; /* Message Number */
         if(mn != RTCM_MN_CSSR) continue;
         st = getbitu(_mcssr.buff,i, 4); i+= 4; /* Message Sub Type ID */
@@ -702,6 +741,31 @@ extern int decode_qzss_l6emsg(rtcm_t *rtcm)
             trace(2,"decode_qzss_l6emsg : decode error st=%d\n",st);
             ret = -1;
             break;
+        }
+        if(i < iend) {
+            if(iend - i < 12) {
+                if(getbitu(_mcssr.buff, i, iend - i) != 0) {
+                    trace(2,
+                        "decode_qzss_l6emsg : non-zero tail i=%d,end=%d\n",
+                        i,iend);
+                    ret = -1;
+                    break;
+                }
+                i = iend;
+            }
+            else {
+                next_mn = getbitu(_mcssr.buff, i, 12);
+                if(next_mn == 0) {
+                    i = iend;
+                }
+                else if(next_mn != RTCM_MN_CSSR) {
+                    trace(2,
+                        "decode_qzss_l6emsg : non-boundary offset i=%d,mn=%d\n",
+                        i,next_mn);
+                    ret = -1;
+                    break;
+                }
+            }
         }
         rtcm->time = _mcssr.gt;
     }
@@ -819,6 +883,12 @@ extern int mcssr_sel_biascode(const int sys, const int code)
             case CODE_L5I:                  /* E5aI */
             case CODE_L5Q:                  /* E5aQ */
             case CODE_L5X: return CODE_L5X; /* E5aI+Q */
+            case CODE_L7I:                  /* E5bI */
+            case CODE_L7Q:                  /* E5bQ */
+            case CODE_L7X: return CODE_L7X; /* E5bI+Q */
+            case CODE_L6B:                  /* E6B */
+            case CODE_L6C:                  /* E6C */
+            case CODE_L6X: return CODE_L6B; /* E6B+C */
         }
         break;
     case SYS_QZS:
@@ -833,7 +903,8 @@ extern int mcssr_sel_biascode(const int sys, const int code)
             case CODE_L5I:                  /* L5I */
             case CODE_L5Q:                  /* L5Q */
             case CODE_L5X: return CODE_L5X; /* L5X */
-        }
+            case CODE_L1E: return CODE_L1E; /* L1C/B */
+	}
         break;
     }
     return CODE_NONE;
