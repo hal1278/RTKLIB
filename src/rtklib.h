@@ -365,6 +365,9 @@ extern "C" {
 #define PMODE_PPP_STATIC 7              /* positioning mode: PPP-static */
 #define PMODE_PPP_FIXED 8               /* positioning mode: PPP-fixed */
 
+#define PENGINE_RTKLIB  0               /* positioning engine: RTKLIB */
+#define PENGINE_RTKCORE 1               /* positioning engine: rtkcore */
+
 #define SOLF_LLH    0                   /* solution format: lat/lon/height */
 #define SOLF_XYZ    1                   /* solution format: x/y/z-ecef */
 #define SOLF_ENU    2                   /* solution format: e/n/u-baseline */
@@ -1014,6 +1017,11 @@ typedef struct {        /* processing options type */
     double odisp[2][6*11]; /* ocean tide loading parameters {rov,base} */
     int  freqopt;       /* disable L2-AR */
     char pppopt[256];   /* ppp option */
+    int engine;        /* positioning engine (PENGINE_???) */
+    double core_code_noise;    /* rtkcore initial code noise (m) */
+    double core_phase_noise;   /* rtkcore carrier noise (m) */
+    double core_cn0;           /* rtkcore C/N0 threshold (dB-Hz) */
+    double core_interval;      /* rtkcore finite-difference interval (s) */
 } prcopt_t;
 
 typedef struct {        /* solution options type */
@@ -1138,6 +1146,7 @@ typedef struct {        /* RTK control/result type */
     int neb;            /* bytes in error message buffer */
     char errbuf[MAXERRMSG]; /* error message buffer */
     prcopt_t opt;       /* processing options */
+    struct core_context *core; /* owned rtkcore state; released by rtkfree */
 } rtk_t;
 
 typedef struct {        /* receiver raw data control type */

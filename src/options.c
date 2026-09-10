@@ -64,6 +64,11 @@ static char snrmask_[NFREQ][1024];
 #define PHWOPT  "0:off,1:on,2:precise"
 
 EXPORT opt_t sysopts[]={
+    {"pos1-engine",     3,  (void *)&prcopt_.engine, "0:rtklib,1:rtkcore"},
+    {"rtkcore-code-noise",1,(void *)&prcopt_.core_code_noise, "m"},
+    {"rtkcore-phase-noise",1,(void *)&prcopt_.core_phase_noise, "m"},
+    {"rtkcore-cn0",      1,(void *)&prcopt_.core_cn0, "dB-Hz"},
+    {"rtkcore-interval", 1,(void *)&prcopt_.core_interval, "s"},
     {"pos1-posmode",    3,  (void *)&prcopt_.mode,       MODOPT },
     {"pos1-frequency",  3,  (void *)&prcopt_.nf,         FRQOPT },
     {"pos1-soltype",    3,  (void *)&prcopt_.soltype,    TYPOPT },

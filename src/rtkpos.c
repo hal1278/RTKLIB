@@ -49,6 +49,7 @@
 *-----------------------------------------------------------------------------*/
 #include <stdarg.h>
 #include "rtklib.h"
+#include "rtkcore.h"
 
 /* constants/macros ----------------------------------------------------------*/
 
@@ -213,7 +214,7 @@ extern int rtkoutstat(rtk_t *rtk, char *buff)
     if (rtk->opt.mode>=PMODE_PPP_KINEMA) {
         return pppoutstat(rtk,buff);
     }
-    est=rtk->opt.mode>=PMODE_DGPS;
+    est=rtk->opt.engine==PENGINE_RTKLIB&&rtk->opt.mode>=PMODE_DGPS;
     nfreq=est?nf:1;
     tow=time2gpst(rtk->sol.time,&week);
     
@@ -1665,6 +1666,7 @@ extern void rtkinit(rtk_t *rtk, const prcopt_t *opt)
     trace(3,"rtkinit :\n");
     
     rtk->sol=sol0;
+    rtk->core=NULL;
     for (i=0;i<6;i++) rtk->rb[i]=0.0;
     rtk->nx=opt->mode<=PMODE_FIXED?NX(opt):pppnx(opt);
     rtk->na=opt->mode<=PMODE_FIXED?NR(opt):pppnx(opt);
@@ -1695,6 +1697,7 @@ extern void rtkfree(rtk_t *rtk)
     free(rtk->P ); rtk->P =NULL;
     free(rtk->xa); rtk->xa=NULL;
     free(rtk->Pa); rtk->Pa=NULL;
+    free(rtk->core); rtk->core=NULL;
 }
 /* precise positioning ---------------------------------------------------------
 * input observation data and navigation message, compute rover position by 
@@ -1761,6 +1764,12 @@ extern int rtkpos(rtk_t *rtk, const obsd_t *obs, int n, const nav_t *nav)
     gtime_t time;
     int i,nu,nr;
     char msg[128]="";
+
+    if (opt->engine==PENGINE_RTKCORE) {
+        i=rtkcore_position(rtk,obs,n,nav);
+        outsolstat(rtk);
+        return i;
+    }
     
     trace(3,"rtkpos  : time=%s n=%d\n",time_str(obs[0].time,3),n);
     trace(4,"obs=\n"); traceobs(4,obs,n);

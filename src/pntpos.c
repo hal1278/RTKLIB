@@ -25,6 +25,7 @@
 *                           add output of velocity estimation error in estvel()
 *-----------------------------------------------------------------------------*/
 #include "rtklib.h"
+#include "rtkcore.h"
 
 /* constants/macros ----------------------------------------------------------*/
 
@@ -612,6 +613,10 @@ extern int pntpos(const obsd_t *obs, int n, const nav_t *nav,
     prcopt_t opt_=*opt;
     double *rs,*dts,*var,*azel_,*resp;
     int i,stat,vsat[MAXOBS]={0},svh[MAXOBS];
+
+    if (opt->engine==PENGINE_RTKCORE) {
+        return rtkcore_point(obs,n,nav,opt,sol,azel,ssat,msg);
+    }
     
     trace(3,"pntpos  : tobs=%s n=%d\n",time_str(obs[0].time,3),n);
     

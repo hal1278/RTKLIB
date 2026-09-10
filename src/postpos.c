@@ -45,6 +45,7 @@
 *                            writing solution file in binary mode
 *-----------------------------------------------------------------------------*/
 #include "rtklib.h"
+#include "rtkcore.h"
 
 #define MIN(x,y)    ((x)<(y)?(x):(y))
 #define SQRT(x)     ((x)<=0.0||(x)!=(x)?0.0:sqrt(x))
@@ -1184,6 +1185,12 @@ extern int postpos(gtime_t ts, gtime_t te, double ti, double tu,
     double tunit,tss;
     int i,j,k,nf,stat=0,week,flag=1,index[MAXINFILE]={0};
     char *ifile[MAXINFILE],ofile[1024],*ext;
+    char coremsg[128];
+
+    if (!rtkcore_validate(popt,coremsg)) {
+        showmsg("error : %s",coremsg);
+        return -1;
+    }
     
     trace(3,"postpos : ti=%.0f tu=%.0f n=%d outfile=%s\n",ti,tu,n,outfile);
     

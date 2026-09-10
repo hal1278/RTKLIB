@@ -9,3 +9,10 @@ Debug
 Debug_Build
 __history
 __astcache
+/app/consapp/*/gcc/convbin
+/app/consapp/*/gcc/rnx2rtkp
+/app/consapp/*/gcc/rtkrcv
+/app/consapp/*/gcc/rtkrcv.nav
+/app/consapp/*/gcc/pos2kml
+/app/consapp/*/gcc/str2str
+/test/rtkcore/build/

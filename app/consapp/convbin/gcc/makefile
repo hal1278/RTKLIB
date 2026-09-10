@@ -14,6 +14,11 @@ CFLAGS = -O3 -ansi -pedantic -Wall -Wno-unused-but-set-variable $(INCLUDE) $(OPT
 LDLIBS = -lm -lrt
 
 all  : convbin
+RTKCORE_TARGET = convbin
+include $(SRC)/rtkcore/rtkcore.mk
+convbin: lambda.o
+lambda.o: $(SRC)/lambda.c $(SRC)/rtklib.h
+	$(CC) -c $(CFLAGS) $(SRC)/lambda.c
 
 convbin    : convbin.o rtkcmn.o rinex.o sbas.o preceph.o rcvraw.o convrnx.o
 convbin    : rtcm.o rtcm2.o rtcm3.o rtcm3e.o pntpos.o ephemeris.o ionex.o
@@ -142,5 +147,4 @@ test18:
 test21:
 	stty raw < /dev/ttyACM0
 	./convbin -r ubx -o ubx.obs -n ubx.nav -s ubx.sbs -h ubx.hnav /dev/ttyACM0
-
 

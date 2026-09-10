@@ -44,6 +44,7 @@
 *                            use integer types in stdint.h
 *-----------------------------------------------------------------------------*/
 #include "rtklib.h"
+#include "rtkcore.h"
 
 #define MIN_INT_RESET   30000   /* mininum interval of reset command (ms) */
 
@@ -837,6 +838,8 @@ extern int rtksvrstart(rtksvr_t *svr, int cycle, int buffsize, int *strs,
 {
     gtime_t time,time0={0};
     int i,j,rw;
+
+    if (!rtkcore_validate(prcopt,errmsg)) return 0;
     
     tracet(3,"rtksvrstart: cycle=%d buffsize=%d navsel=%d nmeacycle=%d nmeareq=%d\n",
            cycle,buffsize,navsel,nmeacycle,nmeareq);
